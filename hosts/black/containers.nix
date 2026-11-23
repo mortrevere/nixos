@@ -81,6 +81,21 @@ let
         return 404;
       }
 
+      server {
+        listen 3100 ssl;
+        server_name black.house.leo.surf;
+        ssl_certificate ${certMount}/fullchain.pem;
+        ssl_certificate_key ${certMount}/privkey.pem;
+        auth_basic "Loki";
+        auth_basic_user_file /etc/nginx/loki.htpasswd;
+        client_max_body_size 10m;
+
+        location / {
+          proxy_pass http://127.0.0.1:3101;
+          proxy_read_timeout 300s;
+        }
+      }
+
       ${redirectServer "docker.house.leo.surf"}
       ${redirectServer "black-files.house.leo.surf"}
       ${redirectServer "mnemosyne.house.leo.surf"}
@@ -142,6 +157,22 @@ let
 in
 {
   virtualisation.oci-containers.backend = "podman";
+  virtualisation.oci-containers.containers.reverse-proxy.volumes = [
+    "/run/loki-auth/htpasswd:/etc/nginx/loki.htpasswd:ro"
+  ];
+
+  systemd.services.podman-reverse-proxy.preStart = lib.mkAfter ''
+    install -d -m 0700 /run/loki-auth
+    umask 077
+    if [ -s /etc/nixos/secrets/loki-password ]; then
+      hash="$("${pkgs.openssl}/bin/openssl" passwd -apr1 -stdin < /etc/nixos/secrets/loki-password)"
+      printf 'loki:%s\n' "$hash" > /run/loki-auth/htpasswd.tmp
+    else
+      : > /run/loki-auth/htpasswd.tmp
+    fi
+    chmod 0644 /run/loki-auth/htpasswd.tmp
+    mv /run/loki-auth/htpasswd.tmp /run/loki-auth/htpasswd
+  '';
 
   homeServer.irisNotify.serviceNames = [
     "podman-docker-registry"

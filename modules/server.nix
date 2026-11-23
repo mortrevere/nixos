@@ -48,6 +48,7 @@ let
 in
 {
   imports = [
+    ./features/alloy.nix
     ./features/autobackup.nix
     ./features/backlight.nix
     ./features/home-dns.nix

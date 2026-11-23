@@ -111,6 +111,16 @@ let
         url = "http://127.0.0.1:9090";
         isDefault = true;
       }
+      {
+        name = "Loki";
+        uid = "loki";
+        type = "loki";
+        access = "proxy";
+        url = "https://black.${homeLan.domain}:3100";
+        basicAuth = true;
+        basicAuthUser = "loki";
+        secureJsonData.basicAuthPassword = "$LOKI_PASSWORD";
+      }
     ];
   };
 
@@ -482,6 +492,7 @@ in
       image = "docker.io/grafana/grafana:${grafanaImageTag}";
       environmentFiles = [
         "/etc/nixos/secrets/red.env"
+        "/run/grafana/password.env"
       ];
       environment = {
         GF_PATHS_PROVISIONING = "/var/lib/grafana/provisioning";
@@ -709,6 +720,14 @@ in
   ];
 
   systemd.services.podman-grafana = {
+    preStart = ''
+      password=""
+      if [ -s /etc/nixos/secrets/loki-password ]; then
+        password="$(cat /etc/nixos/secrets/loki-password)"
+      fi
+      umask 077
+      printf 'LOKI_PASSWORD=%s\n' "$password" > /run/grafana/password.env
+    '';
     after = [ "podman-prometheus.service" ];
     wants = [ "podman-prometheus.service" ];
     restartTriggers = [
