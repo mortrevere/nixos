@@ -3,6 +3,8 @@
 let
   version = "v3.4.2";
   secretFile = "/etc/nixos/secrets/immich.env";
+  drive = "/data/LeoBackup1";
+  library = "${drive}/immich";
   pod = [ "--pod=immich" ];
   immichUnits = [
     "podman-immich"
@@ -14,12 +16,27 @@ in
 {
   systemd.tmpfiles.rules = [
     "d /opt/immich 0700 root root -"
-    "d /opt/immich/library 0755 root root -"
     "d /opt/immich/postgres 0700 - - -"
     "d /opt/immich/model-cache 0755 root root -"
+    "d /opt/immich/valkey 0700 - - -"
   ];
 
-  # Share loopback inside the pod because CoreDNS already binds UDP port 53 on Blue.
+  systemd.services.podman-immich = {
+    after = [ "mount-data-drives.service" ];
+    wants = [ "mount-data-drives.service" ];
+    unitConfig.AssertPathIsMountPoint = drive;
+    preStart = ''
+      test "$(${pkgs.util-linux}/bin/findmnt --noheadings --output UUID --mountpoint ${drive})" = "F6C2-102D"
+      test -d ${library}
+    '';
+  };
+
+  # The exFAT mount applies the same permissions to every directory.
+  virtualisation.oci-containers.containers.filebrowser.extraOptions = [
+    "--security-opt=mask=/srv/LeoBackup1/immich"
+  ];
+
+  # Share loopback inside the pod because CoreDNS already binds UDP port 53.
   systemd.services.podman-immich-pod = {
     requiredBy = map (unit: "${unit}.service") immichUnits;
     before = map (unit: "${unit}.service") immichUnits;
@@ -49,7 +66,7 @@ in
         TZ = "Europe/Paris";
       };
       environmentFiles = [ secretFile ];
-      volumes = [ "/opt/immich/library:/data" ];
+      volumes = [ "${library}:/data" ];
       extraOptions = pod;
     };
 
@@ -66,6 +83,7 @@ in
 
     immich-valkey = {
       image = "docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd";
+      volumes = [ "/opt/immich/valkey:/data" ];
       extraOptions = pod;
     };
 

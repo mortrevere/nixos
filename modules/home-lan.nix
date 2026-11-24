@@ -24,7 +24,7 @@ let
     links = "red";
     mnemosyne = "black";
     nabu = "red";
-    photos = "blue";
+    photos = "black";
     prometheus = "red";
     "black-files" = "black";
     "blue-files" = "blue";

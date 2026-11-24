@@ -9,6 +9,7 @@ probing is enabled.
 - CoreDNS, node exporter, public-IP metrics, and nightly `/opt` backups.
 - An unauthenticated Docker Registry v2 at `https://docker.house.leo.surf/`.
 - Mnemosyne encrypted memory keeper at `https://mnemosyne.house.leo.surf/`.
+- Immich at `https://photos.house.leo.surf/`.
 - USB data-drive auto-mounting below `/data/<label-or-uuid>`.
 
 Registry data persists at `/opt/docker-registry`. The shared reverse proxy
@@ -22,6 +23,11 @@ jobs.
 The USB mount service runs on boot and on device events; Black also retries it
 every five minutes for drives that appear after boot.
 
+Immich keeps PostgreSQL, Valkey, and its model cache under `/opt/immich` on
+Black’s internal disk. The library lives at `/data/LeoBackup1/immich` on the
+external drive. Immich requires that drive to be mounted before startup, and
+File Browser masks the library directory.
+
 ## Secrets
 
 Create `/etc/nixos/secrets/black.env` with:
@@ -30,6 +36,10 @@ Create `/etc/nixos/secrets/black.env` with:
 BLACK_WIFI_SSID=your-ssid
 BLACK_WIFI_PSK=your-wifi-password
 ```
+
+Immich reads `DB_PASSWORD` and `POSTGRES_PASSWORD` from the root-owned mode
+`0600` file `/etc/nixos/secrets/immich.env`. Set both variables to the same
+generated value on Black before the first deployment.
 
 Black is a Janus WireGuard VPN member. Create
 `/etc/nixos/secrets/janus-wg.conf` as a root-owned, mode-`0600` `wg-quick`
@@ -57,6 +67,7 @@ curl -I -H 'Host: docker.house.leo.surf' http://127.0.0.1/
 curl -Ik https://docker.house.leo.surf/v2/
 curl -Ik https://black-files.house.leo.surf/
 curl -Ik https://mnemosyne.house.leo.surf/health
+curl -fsS https://photos.house.leo.surf/api/server/ping
 findmnt /data
 ```
 
