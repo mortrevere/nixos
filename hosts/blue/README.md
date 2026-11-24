@@ -9,7 +9,8 @@ DHCP-managed Wi-Fi and systemd-boot with an EFI `/boot` partition.
 - Transmission at `https://transmission.house.leo.surf/`.
 - Jellyfin at `https://cinema.house.leo.surf/` with Intel `/dev/dri` hardware acceleration.
 - ATV at `https://atv.house.leo.surf/` for Android TV remote control.
-- A shared nginx reverse proxy on ports 80 and 443; HTTP redirects to HTTPS.
+- Immich at `https://photos.house.leo.surf/`.
+- A shared nginx reverse proxy on ports 80 and 443.
 
 Transmission stores configuration, downloads, and watch files under
 `/opt/transmission`. Jellyfin stores configuration under `/opt/jellyfin`, uses
@@ -42,6 +43,12 @@ JELLYFIN_ADMIN_PASSWORD=your-jellyfin-admin-password
 The Jellyfin credentials are used only while its initial setup wizard is
 incomplete.
 
+Immich reads its PostgreSQL password from the root-only
+`/etc/nixos/secrets/immich.env` on Blue. Set `DB_PASSWORD` and
+`POSTGRES_PASSWORD` to the same generated value before the first deployment.
+Immich stores its library, database, and model cache under `/opt/immich`.
+The first account registered through the web UI becomes the Immich admin.
+
 For wildcard certificate sync from Red, this host declares the public half of
 `/etc/nixos/secrets/cert-sync_ed25519` for its restricted SFTP-only `cert-sync`
 user:
@@ -62,6 +69,7 @@ curl -I -H 'Host: cinema.house.leo.surf' http://127.0.0.1/
 curl -Ik https://atv.house.leo.surf/health
 curl -Ik https://cinema.house.leo.surf/
 curl -Ik https://blue-files.house.leo.surf/
+curl -fsS https://photos.house.leo.surf/api/server/ping
 ```
 
 ## Rebuild

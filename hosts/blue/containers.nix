@@ -108,6 +108,31 @@ let
       ${redirectServer "cinema.house.leo.surf"}
       ${redirectServer "blue-files.house.leo.surf"}
       ${redirectServer "atv.house.leo.surf"}
+      ${redirectServer "photos.house.leo.surf"}
+
+      server {
+        listen 443 ssl;
+        server_name photos.house.leo.surf;
+        ssl_certificate ${certMount}/fullchain.pem;
+        ssl_certificate_key ${certMount}/privkey.pem;
+        ${nginxErrorPages.serverSnippet}
+        client_max_body_size 0;
+        proxy_request_buffering off;
+
+        ${vpnProtectedLocation ''
+          proxy_pass http://127.0.0.1:2283;
+          ${linksCorsProbes.proxyMethod}
+          proxy_http_version 1.1;
+          proxy_set_header Host $host;
+          proxy_set_header X-Real-IP $remote_addr;
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_buffering off;
+          proxy_read_timeout 600s;
+          proxy_send_timeout 600s;
+          ${upgradeHeaders}
+        ''}
+      }
 
       server {
         listen 443 ssl default_server;

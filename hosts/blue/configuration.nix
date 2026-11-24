@@ -6,6 +6,7 @@ _:
     ../../modules/server.nix
     ./hardware-configuration.nix
     ./containers.nix
+    ./immich.nix
     ./jellyfin-transcode-lifecycle.nix
     ./move-completed-films.nix
   ]
