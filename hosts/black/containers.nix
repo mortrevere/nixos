@@ -5,6 +5,7 @@ let
   certMount = "/etc/house.leo.surf";
   nginxErrorPages = import ../../modules/nginx-error-pages.nix;
   linksCorsProbes = import ../../modules/links-cors-probes.nix;
+  argusImage = "docker.house.leo.surf/argus:latest";
   mnemosyneImage = "docker.house.leo.surf/mnemosyne:latest";
 
   redirectServer = serverName: ''
@@ -106,6 +107,7 @@ let
         }
       }
 
+      ${redirectServer "argus.house.leo.surf"}
       ${redirectServer "docker.house.leo.surf"}
       ${redirectServer "black-files.house.leo.surf"}
       ${redirectServer "mnemosyne.house.leo.surf"}
@@ -176,6 +178,19 @@ let
 
       server {
         listen 443 ssl;
+        server_name argus.house.leo.surf;
+        ssl_certificate ${certMount}/fullchain.pem;
+        ssl_certificate_key ${certMount}/privkey.pem;
+        ${nginxErrorPages.serverSnippet}
+
+        ${vpnProtectedLocation ''
+          proxy_pass http://127.0.0.1:8091;
+          ${proxyHeaders}
+        ''}
+      }
+
+      server {
+        listen 443 ssl;
         server_name mnemosyne.house.leo.surf;
         ssl_certificate ${certMount}/fullchain.pem;
         ssl_certificate_key ${certMount}/privkey.pem;
@@ -210,12 +225,14 @@ in
   '';
 
   homeServer.irisNotify.serviceNames = [
+    "podman-argus"
     "podman-docker-registry"
     "podman-filebrowser"
     "podman-mnemosyne"
   ];
 
   systemd.tmpfiles.rules = [
+    "d /opt/argus 0700 root root -"
     "d /opt/docker-registry 0755 root root -"
     "d /opt/filebrowser 0755 root root -"
     "d /opt/filebrowser/config 0750 1000 100 -"
@@ -238,6 +255,18 @@ in
   };
 
   virtualisation.oci-containers.containers = {
+    argus = {
+      image = argusImage;
+      environment = {
+        HOST = "127.0.0.1";
+        PORT = "8091";
+        SQLITE_PATH = "/opt/argus/argus.sqlite3";
+        LOKI_URL = "http://127.0.0.1:3101";
+      };
+      volumes = [ "/opt/argus:/opt/argus" ];
+      extraOptions = [ "--network=host" ];
+    };
+
     docker-registry = {
       image = "docker.io/library/registry:2.8";
       environment = {
@@ -289,6 +318,24 @@ in
         "--network=host"
       ];
     };
+  };
+
+  systemd.services.podman-argus = {
+    after = [
+      "network-online.target"
+      "podman-coredns.service"
+      "podman-loki.service"
+      "podman-reverse-proxy.service"
+    ];
+    wants = [
+      "network-online.target"
+      "podman-coredns.service"
+      "podman-loki.service"
+      "podman-reverse-proxy.service"
+    ];
+    preStart = lib.mkBefore ''
+      ${pkgs.podman}/bin/podman pull ${argusImage}
+    '';
   };
 
   systemd.services.podman-filebrowser = {
