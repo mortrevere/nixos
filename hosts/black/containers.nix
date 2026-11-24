@@ -43,10 +43,11 @@ let
     }
   '';
 
-  vpnProtectedLocation = proxyConfig: ''
+  vpnProtectedLocation = vpnProtectedLocationFor "$janus_vpn_client";
+  vpnProtectedLocationFor = requireJanus: proxyConfig: ''
     location / {
       error_page 418 = @janus_auth;
-      if ($janus_vpn_client) {
+      if (${requireJanus}) {
         return 418;
       }
       ${proxyConfig}
@@ -83,6 +84,16 @@ let
       geo $janus_vpn_client {
         default 0;
         ${homeLan.vpnClientCidr} 1;
+      }
+
+      map "$remote_addr:$server_addr" $argus_agent_host {
+        default "";
+        "100.64.88.1:100.64.88.8" vps-prod;
+      }
+
+      map "$argus_agent_host:$request_method:$request_uri" $argus_require_janus {
+        default $janus_vpn_client;
+        "vps-prod:GET:/countermeasures/vps-prod" 0;
       }
 
       server {
@@ -183,8 +194,18 @@ let
         ssl_certificate_key ${certMount}/privkey.pem;
         ${nginxErrorPages.serverSnippet}
 
-        ${vpnProtectedLocation ''
+        location ^~ /agent/ {
+          if ($argus_agent_host = "") {
+            return 403;
+          }
           proxy_pass http://127.0.0.1:8091;
+          proxy_set_header X-Argus-Agent-Host $argus_agent_host;
+          ${proxyHeaders}
+        }
+
+        ${vpnProtectedLocationFor "$argus_require_janus" ''
+          proxy_pass http://127.0.0.1:8091;
+          proxy_set_header X-Argus-Agent-Host "";
           ${proxyHeaders}
         ''}
       }
