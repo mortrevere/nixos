@@ -6,6 +6,7 @@ _:
     font_size 10.0
     background_opacity 0.95
     scrollback_lines 100000
+    enable_audio_bell no
     allow_remote_control yes
     listen_on unix:/tmp/kitty-socket
 

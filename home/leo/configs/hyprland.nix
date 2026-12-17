@@ -37,6 +37,11 @@ in
       no_fade_in = false
     }
 
+    auth {
+      pam:enabled = true
+      fingerprint:enabled = true
+    }
+
     background {
       monitor =
       color = rgb(31, 22, 38)
