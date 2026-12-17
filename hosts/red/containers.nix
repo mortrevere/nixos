@@ -11,6 +11,26 @@ let
   heimdallImage = "docker.house.leo.surf/heimdall:latest";
   hyperionImage = "docker.house.leo.surf/hyperion:latest";
   irisImage = "docker.house.leo.surf/iris:latest";
+  inferenceImage = "ghcr.io/ggml-org/llama.cpp:server-vulkan-b10868@sha256:6150083615bacbb96320272046aaad0ad3a847cee39eb4dac8b1dac3fa3eb010";
+  inferenceLightModel = pkgs.fetchurl {
+    url = "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/e524882462b3f2a9fe83be967c654c4322abb2f6/Qwen3.5-0.8B-Q8_0.gguf";
+    sha256 = "0ad885ffd4bb022fc4f0d33a3308fa108ef8613159d3b3a67e23abca056b7a6c";
+  };
+  inferenceLargeModel = pkgs.fetchurl {
+    url = "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/99a1b2185534379e6e8b5ec869da25d3e7b3f73c/Qwen3.5-9B-Q4_K_M.gguf";
+    sha256 = "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8";
+  };
+  inferenceModelPresets = pkgs.writeText "inference-models.ini" ''
+    version = 1
+
+    [qwen3.5-0.8b]
+    model = /qwen3.5-0.8b.gguf
+    load-on-startup = true
+
+    [qwen3.5-9b]
+    model = /qwen3.5-9b.gguf
+    load-on-startup = true
+  '';
   janusImage = "docker.house.leo.surf/janus:latest";
   linksImage = "docker.house.leo.surf/links:latest";
   nabuImage = "docker.house.leo.surf/nabu:latest";
@@ -111,6 +131,16 @@ let
         url = "http://127.0.0.1:9090";
         isDefault = true;
       }
+      {
+        name = "Loki";
+        uid = "loki";
+        type = "loki";
+        access = "proxy";
+        url = "https://black.${homeLan.domain}:3100";
+        basicAuth = true;
+        basicAuthUser = "loki";
+        secureJsonData.basicAuthPassword = "$LOKI_PASSWORD";
+      }
     ];
   };
 
@@ -133,6 +163,8 @@ let
   grafanaDashboards = pkgs.runCommand "grafana-dashboards" { } ''
     mkdir -p $out
     cp ${grafanaDashboardJson} $out/home-lab-overview.json
+    cp ${./dashboards/red-inference.json} $out/red-inference.json
+    cp ${./dashboards/host-logs.json} $out/host-logs.json
   '';
 
   grafanaDashboardPayload = pkgs.runCommand "grafana-dashboard-payload.json" { } ''
@@ -188,6 +220,7 @@ let
           heimdall.house.leo.surf
           links.house.leo.surf
           hyperion.house.leo.surf
+          inference.house.leo.surf
           iris.house.leo.surf
           janus.house.leo.surf
           nabu.house.leo.surf
@@ -330,6 +363,37 @@ let
 
       server {
         ${tlsConfig}
+        server_name inference.house.leo.surf;
+
+        allow 10.0.0.0/24;
+        allow ${homeLan.vpnClientCidr};
+        allow 127.0.0.1;
+        deny all;
+        client_max_body_size 8m;
+        proxy_http_version 1.1;
+        ${linksCorsProbes.hideUpstreamHeaders}
+
+        location = /health {
+          proxy_pass http://127.0.0.1:8095;
+        }
+
+        location = /v1/models {
+          proxy_pass http://127.0.0.1:8095;
+        }
+
+        location = /v1/chat/completions {
+          proxy_pass http://127.0.0.1:8095;
+          proxy_read_timeout 3600s;
+          proxy_buffering off;
+        }
+
+        location / {
+          return 404;
+        }
+      }
+
+      server {
+        ${tlsConfig}
         server_name iris.house.leo.surf;
         ${nginxErrorPages.serverSnippet}
 
@@ -423,6 +487,7 @@ in
     "podman-heimdall"
     "podman-forgejo"
     "podman-hyperion"
+    "podman-inference"
     "podman-iris"
     "podman-janus"
     "podman-nabu"
@@ -478,10 +543,49 @@ in
   };
 
   virtualisation.oci-containers.containers = {
+    inference = {
+      image = inferenceImage;
+      cmd = [
+        "--host"
+        "127.0.0.1"
+        "--port"
+        "8095"
+        "--models-preset"
+        "/models.ini"
+        "--models-max"
+        "2"
+        "--device"
+        "Vulkan0"
+        "--n-gpu-layers"
+        "99"
+        "--ctx-size"
+        "8192"
+        "--cache-ram"
+        "512"
+        "--parallel"
+        "1"
+        "--flash-attn"
+        "on"
+        "--no-context-shift"
+        "--jinja"
+        "--no-webui"
+      ];
+      volumes = [
+        "${inferenceModelPresets}:/models.ini:ro"
+        "${inferenceLightModel}:/qwen3.5-0.8b.gguf:ro"
+        "${inferenceLargeModel}:/qwen3.5-9b.gguf:ro"
+      ];
+      extraOptions = [
+        "--network=host"
+        "--device=/dev/dri/renderD128"
+      ];
+    };
+
     grafana = {
       image = "docker.io/grafana/grafana:${grafanaImageTag}";
       environmentFiles = [
         "/etc/nixos/secrets/red.env"
+        "/run/grafana/password.env"
       ];
       environment = {
         GF_PATHS_PROVISIONING = "/var/lib/grafana/provisioning";
@@ -709,6 +813,14 @@ in
   ];
 
   systemd.services.podman-grafana = {
+    preStart = ''
+      password=""
+      if [ -s /etc/nixos/secrets/loki-password ]; then
+        password="$(cat /etc/nixos/secrets/loki-password)"
+      fi
+      umask 077
+      printf 'LOKI_PASSWORD=%s\n' "$password" > /run/grafana/password.env
+    '';
     after = [ "podman-prometheus.service" ];
     wants = [ "podman-prometheus.service" ];
     restartTriggers = [

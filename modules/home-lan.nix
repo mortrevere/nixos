@@ -12,6 +12,7 @@ let
   };
 
   applicationHosts = {
+    argus = "black";
     atv = "blue";
     cinema = "blue";
     docker = "black";
@@ -19,11 +20,13 @@ let
     grafana = "red";
     heimdall = "red";
     hyperion = "red";
+    inference = "red";
     iris = "red";
     janus = "red";
     links = "red";
     mnemosyne = "black";
     nabu = "red";
+    photos = "black";
     prometheus = "red";
     "black-files" = "black";
     "blue-files" = "blue";

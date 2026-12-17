@@ -6,6 +6,8 @@ _:
     ../../modules/server.nix
     ./hardware-configuration.nix
     ./containers.nix
+    ./immich.nix
+    ./loki.nix
   ]
   ++ (if builtins.pathExists ./private.nix then [ ./private.nix ] else [ ]);
 

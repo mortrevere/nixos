@@ -5,6 +5,7 @@ let
   certMount = "/etc/house.leo.surf";
   nginxErrorPages = import ../../modules/nginx-error-pages.nix;
   linksCorsProbes = import ../../modules/links-cors-probes.nix;
+  argusImage = "docker.house.leo.surf/argus:latest";
   mnemosyneImage = "docker.house.leo.surf/mnemosyne:latest";
 
   redirectServer = serverName: ''
@@ -26,6 +27,11 @@ let
     proxy_buffering off;
   '';
 
+  upgradeHeaders = ''
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+  '';
+
   janusAuthRequestLocation = ''
     location = /_janus_validate {
       internal;
@@ -37,10 +43,11 @@ let
     }
   '';
 
-  vpnProtectedLocation = proxyConfig: ''
+  vpnProtectedLocation = vpnProtectedLocationFor "$janus_vpn_client";
+  vpnProtectedLocationFor = requireJanus: proxyConfig: ''
     location / {
       error_page 418 = @janus_auth;
-      if ($janus_vpn_client) {
+      if (${requireJanus}) {
         return 418;
       }
       ${proxyConfig}
@@ -69,9 +76,24 @@ let
       ${linksCorsProbes.methodMap}
       ${linksCorsProbes.hideUpstreamHeaders}
 
+      map $http_upgrade $connection_upgrade {
+        default upgrade;
+        "" close;
+      }
+
       geo $janus_vpn_client {
         default 0;
         ${homeLan.vpnClientCidr} 1;
+      }
+
+      map "$remote_addr:$server_addr" $argus_agent_host {
+        default "";
+        "100.64.88.1:100.64.88.8" vps-prod;
+      }
+
+      map "$argus_agent_host:$request_method:$request_uri" $argus_require_janus {
+        default $janus_vpn_client;
+        "vps-prod:GET:/countermeasures/vps-prod" 0;
       }
 
       server {
@@ -81,9 +103,26 @@ let
         return 404;
       }
 
+      server {
+        listen 3100 ssl;
+        server_name black.house.leo.surf;
+        ssl_certificate ${certMount}/fullchain.pem;
+        ssl_certificate_key ${certMount}/privkey.pem;
+        auth_basic "Loki";
+        auth_basic_user_file /etc/nginx/loki.htpasswd;
+        client_max_body_size 10m;
+
+        location / {
+          proxy_pass http://127.0.0.1:3101;
+          proxy_read_timeout 300s;
+        }
+      }
+
+      ${redirectServer "argus.house.leo.surf"}
       ${redirectServer "docker.house.leo.surf"}
       ${redirectServer "black-files.house.leo.surf"}
       ${redirectServer "mnemosyne.house.leo.surf"}
+      ${redirectServer "photos.house.leo.surf"}
 
       server {
         listen 443 ssl default_server;
@@ -111,6 +150,30 @@ let
 
       server {
         listen 443 ssl;
+        server_name photos.house.leo.surf;
+        ssl_certificate ${certMount}/fullchain.pem;
+        ssl_certificate_key ${certMount}/privkey.pem;
+        ${nginxErrorPages.serverSnippet}
+        client_max_body_size 0;
+        proxy_request_buffering off;
+
+        ${vpnProtectedLocation ''
+          proxy_pass http://127.0.0.1:2283;
+          ${linksCorsProbes.proxyMethod}
+          proxy_http_version 1.1;
+          proxy_set_header Host $host;
+          proxy_set_header X-Real-IP $remote_addr;
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_buffering off;
+          proxy_read_timeout 600s;
+          proxy_send_timeout 600s;
+          ${upgradeHeaders}
+        ''}
+      }
+
+      server {
+        listen 443 ssl;
         server_name black-files.house.leo.surf;
         ssl_certificate ${certMount}/fullchain.pem;
         ssl_certificate_key ${certMount}/privkey.pem;
@@ -120,6 +183,29 @@ let
         ${vpnProtectedLocation ''
           proxy_pass http://127.0.0.1:8089;
           ${linksCorsProbes.proxyMethod}
+          ${proxyHeaders}
+        ''}
+      }
+
+      server {
+        listen 443 ssl;
+        server_name argus.house.leo.surf;
+        ssl_certificate ${certMount}/fullchain.pem;
+        ssl_certificate_key ${certMount}/privkey.pem;
+        ${nginxErrorPages.serverSnippet}
+
+        location ^~ /agent/ {
+          if ($argus_agent_host = "") {
+            return 403;
+          }
+          proxy_pass http://127.0.0.1:8091;
+          proxy_set_header X-Argus-Agent-Host $argus_agent_host;
+          ${proxyHeaders}
+        }
+
+        ${vpnProtectedLocationFor "$argus_require_janus" ''
+          proxy_pass http://127.0.0.1:8091;
+          proxy_set_header X-Argus-Agent-Host "";
           ${proxyHeaders}
         ''}
       }
@@ -142,14 +228,32 @@ let
 in
 {
   virtualisation.oci-containers.backend = "podman";
+  virtualisation.oci-containers.containers.reverse-proxy.volumes = [
+    "/run/loki-auth/htpasswd:/etc/nginx/loki.htpasswd:ro"
+  ];
+
+  systemd.services.podman-reverse-proxy.preStart = lib.mkAfter ''
+    install -d -m 0700 /run/loki-auth
+    umask 077
+    if [ -s /etc/nixos/secrets/loki-password ]; then
+      hash="$("${pkgs.openssl}/bin/openssl" passwd -apr1 -stdin < /etc/nixos/secrets/loki-password)"
+      printf 'loki:%s\n' "$hash" > /run/loki-auth/htpasswd.tmp
+    else
+      : > /run/loki-auth/htpasswd.tmp
+    fi
+    chmod 0644 /run/loki-auth/htpasswd.tmp
+    mv /run/loki-auth/htpasswd.tmp /run/loki-auth/htpasswd
+  '';
 
   homeServer.irisNotify.serviceNames = [
+    "podman-argus"
     "podman-docker-registry"
     "podman-filebrowser"
     "podman-mnemosyne"
   ];
 
   systemd.tmpfiles.rules = [
+    "d /opt/argus 0700 root root -"
     "d /opt/docker-registry 0755 root root -"
     "d /opt/filebrowser 0755 root root -"
     "d /opt/filebrowser/config 0750 1000 100 -"
@@ -172,6 +276,18 @@ in
   };
 
   virtualisation.oci-containers.containers = {
+    argus = {
+      image = argusImage;
+      environment = {
+        HOST = "127.0.0.1";
+        PORT = "8091";
+        SQLITE_PATH = "/opt/argus/argus.sqlite3";
+        LOKI_URL = "http://127.0.0.1:3101";
+      };
+      volumes = [ "/opt/argus:/opt/argus" ];
+      extraOptions = [ "--network=host" ];
+    };
+
     docker-registry = {
       image = "docker.io/library/registry:2.8";
       environment = {
@@ -223,6 +339,24 @@ in
         "--network=host"
       ];
     };
+  };
+
+  systemd.services.podman-argus = {
+    after = [
+      "network-online.target"
+      "podman-coredns.service"
+      "podman-loki.service"
+      "podman-reverse-proxy.service"
+    ];
+    wants = [
+      "network-online.target"
+      "podman-coredns.service"
+      "podman-loki.service"
+      "podman-reverse-proxy.service"
+    ];
+    preStart = lib.mkBefore ''
+      ${pkgs.podman}/bin/podman pull ${argusImage}
+    '';
   };
 
   systemd.services.podman-filebrowser = {

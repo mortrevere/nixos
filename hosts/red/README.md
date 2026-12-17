@@ -19,6 +19,23 @@ The proxy exposes `grafana.house.leo.surf`, `prometheus.house.leo.surf`,
 `red-files.house.leo.surf`. HTTP redirects to HTTPS, and access is restricted
 to private IPv4 addresses.
 
+## Inference API
+
+The home LAN and VPN can reach the Vulkan-backed API at
+`https://inference.house.leo.surf/v1`. Select `qwen3.5-0.8b` (Q8_0) or
+`qwen3.5-9b` (Q4_K_M) in the request's `model` field. Argus uses
+`qwen3.5-0.8b`. Both models load at startup. Each serves one request at a
+time with an 8,192-token context and a 512 MiB saved prompt cache. To disable
+thinking for a chat request, set `chat_template_kwargs.enable_thinking` to
+`false`.
+
+```sh
+curl -fsS https://inference.house.leo.surf/health
+curl -fsS https://inference.house.leo.surf/v1/models
+ssh red.house.leo.surf 'systemctl status podman-inference.service'
+ssh red.house.leo.surf 'journalctl -u podman-inference.service -b'
+```
+
 ## Secrets
 
 Create `/etc/nixos/secrets/red.env` with:

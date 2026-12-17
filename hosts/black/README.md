@@ -9,6 +9,7 @@ probing is enabled.
 - CoreDNS, node exporter, public-IP metrics, and nightly `/opt` backups.
 - An unauthenticated Docker Registry v2 at `https://docker.house.leo.surf/`.
 - Mnemosyne encrypted memory keeper at `https://mnemosyne.house.leo.surf/`.
+- Immich at `https://photos.house.leo.surf/`.
 - USB data-drive auto-mounting below `/data/<label-or-uuid>`.
 
 Registry data persists at `/opt/docker-registry`. The shared reverse proxy
@@ -22,6 +23,11 @@ jobs.
 The USB mount service runs on boot and on device events; Black also retries it
 every five minutes for drives that appear after boot.
 
+Immich keeps PostgreSQL, Valkey, and its model cache under `/opt/immich` on
+Black’s internal disk. The library lives at `/data/LeoBackup1/immich` on the
+external drive. Immich requires that drive to be mounted before startup, and
+File Browser masks the library directory.
+
 ## Secrets
 
 Create `/etc/nixos/secrets/black.env` with:
@@ -30,6 +36,10 @@ Create `/etc/nixos/secrets/black.env` with:
 BLACK_WIFI_SSID=your-ssid
 BLACK_WIFI_PSK=your-wifi-password
 ```
+
+Immich reads `DB_PASSWORD` and `POSTGRES_PASSWORD` from the root-owned mode
+`0600` file `/etc/nixos/secrets/immich.env`. Set both variables to the same
+generated value on Black before the first deployment.
 
 Black is a Janus WireGuard VPN member. Create
 `/etc/nixos/secrets/janus-wg.conf` as a root-owned, mode-`0600` `wg-quick`
@@ -57,6 +67,7 @@ curl -I -H 'Host: docker.house.leo.surf' http://127.0.0.1/
 curl -Ik https://docker.house.leo.surf/v2/
 curl -Ik https://black-files.house.leo.surf/
 curl -Ik https://mnemosyne.house.leo.surf/health
+curl -fsS https://photos.house.leo.surf/api/server/ping
 findmnt /data
 ```
 
@@ -65,3 +76,30 @@ findmnt /data
 ```sh
 ./hacks/black.sh
 ```
+
+## Central logs
+
+Black runs a single Loki container and stores 90 days of logs under
+`/var/lib/loki`. Black's nginx container serves the Loki API at
+`https://black.house.leo.surf:3100`. Black, Blue and Red use LAN DNS.
+vps-prod connects to `100.64.88.8:3100` over Janus and verifies Black's
+hostname in the TLS certificate. The firewall limits access to those servers.
+
+Use the same root-owned mode `0600` password file at
+`/etc/nixos/secrets/loki-password` on all three NixOS hosts and
+`/etc/alloy/secrets/loki-password` on vps-prod. The Basic Auth username is
+`loki`. Restart Black's proxy, Red's Grafana and the collectors when rotating
+the credential. Deploy Black before the other collectors.
+
+Open Grafana Explore and select **Loki**. For example:
+
+```logql
+{host="red", container="reverse-proxy"} |= "100.64.88.7"
+{host="red", container="janus"} |= "identity=100.64.88.7"
+{host="vps-prod", source="nginx"}
+```
+
+Collection begins at rollout. Collector state lives under `/var/lib/alloy`.
+Check failed units with `journalctl -u podman-alloy -u podman-loki` and
+monitor Black's available disk space. Existing local logging policy and the
+`/opt` backup schedule are independent of Loki retention.

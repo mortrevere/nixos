@@ -1,0 +1,295 @@
+{
+  "id": null,
+  "uid": "red-inference",
+  "title": "Inference · Red",
+  "description": "Qwen3.5-0.8B Q8_0 on Red. Request counts use the Red reverse proxy logs and model performance uses llama.cpp logs.",
+  "tags": [
+    "inference",
+    "red"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": true,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Completion requests",
+      "description": "POST requests on the inference completion route in the selected time range.",
+      "type": "stat",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "targets": [
+        {
+          "expr": "sum(count_over_time({host=\"red\",container=\"reverse-proxy\",unit=\"podman-reverse-proxy.service\"} |= \"POST /v1/chat/completions \" [$__range])) or vector(0)",
+          "legendFormat": "Requests",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "HTTP errors",
+      "description": "Completion requests with an HTTP 4xx or 5xx response in the selected time range.",
+      "type": "stat",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "targets": [
+        {
+          "expr": "sum(count_over_time({host=\"red\",container=\"reverse-proxy\",unit=\"podman-reverse-proxy.service\"} |= \"POST /v1/chat/completions \" | pattern `<_> \"POST /v1/chat/completions <_>\" <status> <_>` | status != \"\" | status=~\"[45][0-9]{2}\" [$__range])) or vector(0)",
+          "legendFormat": "Errors",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Available host RAM",
+      "description": "System RAM available on Red, where the integrated GPU shares host memory.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "targets": [
+        {
+          "expr": "node_memory_MemAvailable_bytes{job=\"house\",node=\"red\"}",
+          "legendFormat": "Red",
+          "instant": true,
+          "range": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Completion traffic by HTTP status",
+      "description": "Requests per second over a rolling five-minute window.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (status) (rate({host=\"red\",container=\"reverse-proxy\",unit=\"podman-reverse-proxy.service\"} |= \"POST /v1/chat/completions \" | pattern `<_> \"POST /v1/chat/completions <_>\" <status> <_>` | status != \"\" [5m]))",
+          "legendFormat": "HTTP {{status}}",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Token throughput",
+      "description": "Five-minute average of the per-request token rates reported by llama.cpp.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: tok/s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "expr": "avg_over_time({host=\"red\",container=\"inference\",unit=\"podman-inference.service\"} |= \"| prompt eval time =\" | regexp `(?P<speed>[0-9.]+) tokens per second` | unwrap speed | __error__=\"\" [5m]) by (container)",
+          "legendFormat": "Prompt processing",
+          "queryType": "range",
+          "refId": "A"
+        },
+        {
+          "expr": "avg_over_time({host=\"red\",container=\"inference\",unit=\"podman-inference.service\"} |= \"|        eval time =\" | regexp `(?P<speed>[0-9.]+) tokens per second` | unwrap speed | __error__=\"\" [5m]) by (container)",
+          "legendFormat": "Generation",
+          "queryType": "range",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Model processing time",
+      "description": "Prompt processing plus token generation reported by llama.cpp. Queue time and proxy overhead are outside this measurement.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "expr": "quantile_over_time(0.50, {host=\"red\",container=\"inference\",unit=\"podman-inference.service\"} |= \"|       total time =\" | regexp `total time =\\s*(?P<total_ms>[0-9.]+) ms` | unwrap total_ms | __error__=\"\" [5m]) by (container)",
+          "legendFormat": "p50",
+          "queryType": "range",
+          "refId": "A"
+        },
+        {
+          "expr": "quantile_over_time(0.95, {host=\"red\",container=\"inference\",unit=\"podman-inference.service\"} |= \"|       total time =\" | regexp `total time =\\s*(?P<total_ms>[0-9.]+) ms` | unwrap total_ms | __error__=\"\" [5m]) by (container)",
+          "legendFormat": "p95",
+          "queryType": "range",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Inference service events",
+      "description": "Startup, warnings, errors, and prompt truncation events.",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending"
+      },
+      "targets": [
+        {
+          "expr": "{host=\"red\",source=\"journal\",unit=\"podman-inference.service\"} |~ `load_model|llama_server|\\s[EW]\\s|truncated = 1|Failed with result`",
+          "legendFormat": "",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}

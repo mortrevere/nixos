@@ -9,7 +9,7 @@ DHCP-managed Wi-Fi and systemd-boot with an EFI `/boot` partition.
 - Transmission at `https://transmission.house.leo.surf/`.
 - Jellyfin at `https://cinema.house.leo.surf/` with Intel `/dev/dri` hardware acceleration.
 - ATV at `https://atv.house.leo.surf/` for Android TV remote control.
-- A shared nginx reverse proxy on ports 80 and 443; HTTP redirects to HTTPS.
+- A shared nginx reverse proxy on ports 80 and 443.
 
 Transmission stores configuration, downloads, and watch files under
 `/opt/transmission`. Jellyfin stores configuration under `/opt/jellyfin`, uses
