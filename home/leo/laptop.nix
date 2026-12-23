@@ -31,6 +31,7 @@
   xdg.mimeApps = {
     enable = true;
     defaultApplications = {
+      "application/pdf" = "firefox.desktop";
       "image/jpeg" = "org.xfce.ristretto.desktop";
       "image/png" = "org.xfce.ristretto.desktop";
       "image/gif" = "org.xfce.ristretto.desktop";
