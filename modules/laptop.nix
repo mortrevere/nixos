@@ -105,10 +105,13 @@
   services.blueman.enable = true;
 
   services.pipewire.wireplumber.extraConfig."10-bluez" = {
+    "wireplumber.settings"."bluetooth.autoswitch-to-headset-profile" = true;
     "monitor.bluez.properties" = {
       "bluez5.enable-msbc" = true;
       "bluez5.enable-hw-volume" = true;
       "bluez5.roles" = [
+        "a2dp_sink"
+        "a2dp_source"
         "hsp_hs"
         "hsp_ag"
         "hfp_hf"

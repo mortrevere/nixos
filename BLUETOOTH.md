@@ -1,107 +1,81 @@
-# Bluetooth Setup
+# Bluetooth on the NixOS laptop
 
-## What's Implemented
+## AirPods and automatic profile switching
 
-I've added a complete Bluetooth stack to your NixOS Hyprland setup:
+WirePlumber selects the audio profile based on whether an app uses the
+AirPods microphone.
 
-### System Level (`modules/laptop.nix`)
+| Microphone use                             | AirPods playback                      |
+| ------------------------------------------ | ------------------------------------- |
+| No app uses the AirPods microphone         | High-quality stereo (A2DP)            |
+| An app opens the AirPods microphone        | Lower-quality headset audio (HSP/HFP) |
+| The last app closes the AirPods microphone | Stereo resumes after a few seconds    |
 
-- **hardware.bluetooth**: Bluetooth hardware support enabled
-  - Powers on automatically at boot
-  - Experimental features enabled for better compatibility
-  - All audio profiles enabled (A2DP, HSP/HFP)
-- **services.blueman**: Blueman daemon for device management
+To keep stereo playback during a call, select the laptop microphone as the
+input in the call app. Keep the AirPods as the output. Click the volume icon
+in Waybar to change the input for an active app in `pavucontrol`.
 
-### User Level (`home/leo/laptop.nix`)
+### Check the active profile
 
-- **blueman**: GUI package for Bluetooth management
-- **blueman-applet**: System tray applet (auto-starts in Hyprland)
-- **Waybar module**: Bluetooth status widget in your panel
+1. Select the AirPods as the default output.
+2. Run these commands.
 
-## Usage
+   ```bash
+   wpctl settings bluetooth.autoswitch-to-headset-profile
+   wpctl inspect @DEFAULT_AUDIO_SINK@ | grep -E 'node.description|api\.bluez5\.(profile|codec)'
+   ```
 
-### Via Waybar (Recommended)
+3. Check that the setting shows `Value: true` and the description names the
+   AirPods. During music playback, expect `a2dp-sink`. The tested AirPods Pro
+   used the AAC codec.
+4. Open the AirPods microphone in a call app. Run the second command again.
+   Expect `headset-head-unit`.
+5. Close the microphone stream. Wait a few seconds and check for `a2dp-sink`
+   again. Muting the microphone can leave the stream open.
 
-Click the Bluetooth icon (󰂯/󰂲) in Waybar to open **blueman-manager**:
+## Connect a device
 
-- Search for devices
-- Pair and connect devices
-- Switch audio profiles (A2DP, HSP, HFP)
-- Manage trusted devices
-- View battery levels (when supported)
+1. Press `Super+B` if Bluetooth is off.
+2. Click the Bluetooth icon in Waybar to open `blueman-manager`.
+3. Put the device in pairing mode. Search for it in Blueman.
+4. Select the device and choose **Pair**, **Trust**, then **Connect**.
 
-### Via System Tray
+Waybar shows the connected device and its battery level when available.
+Hover over the Bluetooth icon to see all connected devices. Hyprland starts
+`blueman-applet` in the system tray for quick access to connections.
 
-The blueman-applet icon in your tray provides quick access to:
+## Apply configuration changes
 
-- Connected devices
-- Quick connect/disconnect
-- Device settings
+[`modules/laptop.nix`](modules/laptop.nix) enables Bluetooth at boot and
+configures Blueman and WirePlumber. Keep `a2dp_sink` and `a2dp_source` in
+`bluez5.roles` alongside the HSP and HFP roles. Automatic switching needs
+both stereo and headset profiles.
 
-### Waybar Widget Features
-
-- Shows connection status
-- Displays connected device name
-- Shows device battery percentage (when available)
-- Different icons for on/off/connected states
-- Tooltip shows all connected devices
-
-## Applying Changes
+Run `rebuild` from the repository root on the laptop, or run the full command.
 
 ```bash
 sudo nixos-rebuild switch --flake '.?submodules=1#nixos'
 ```
 
-Or use the `rebuild` alias from `home/leo/configs/shell.nix`:
-
-```bash
-rebuild
-```
-
-After rebuild, log out and back in (or restart Hyprland) to ensure everything starts properly.
-
 ## Troubleshooting
 
-### Bluetooth not working
+### Music stays in headset mode
 
-```bash
-# Check Bluetooth status
-systemctl status bluetooth
+1. Run `wpctl status`. Check **Audio → Streams** for apps that still use
+   the AirPods microphone. Close those streams or select the laptop microphone.
+2. Open **Configuration** in `pavucontrol`. Check whether the AirPods offer
+   an A2DP profile.
+3. If only headset profiles appear after a rebuild, pause playback and run
+   `systemctl --user restart wireplumber`. This briefly interrupts audio.
+4. Reconnect the AirPods if necessary. Check the active profile again.
 
-# Restart Bluetooth service
-sudo systemctl restart bluetooth
-```
+### Bluetooth does not work
 
-### Applet not showing
+Check the service with `systemctl status bluetooth`. If you need to restart
+it, run `sudo systemctl restart bluetooth`. This disconnects all Bluetooth
+devices.
 
-```bash
-# Manually start blueman-applet
-blueman-applet &
+### The tray applet is missing
 
-# Or restart Waybar
-pkill waybar
-waybar &
-```
-
-### Device won't connect
-
-- Open blueman-manager (click Waybar icon)
-- Right-click device → "Pair" then "Trust"
-- For audio: Right-click → "Audio Profile" → Select appropriate profile
-
-## Audio Profiles
-
-- **A2DP Sink**: High quality stereo (music/media)
-- **HSP/HFP**: Lower quality with microphone (calls/headset)
-- Switch profiles in blueman-manager by right-clicking the device
-
-## Why Blueman?
-
-Blueman is the most reliable Bluetooth solution for Wayland/Hyprland:
-
-- Native GTK UI (matches your Adwaita-dark theme)
-- Full D-Bus integration with BlueZ
-- Comprehensive device management
-- Excellent audio profile support
-- System tray integration
-- Works perfectly with Waybar
+Run `blueman-applet &` to start the applet. You can also open
+`blueman-manager` directly from Waybar.
